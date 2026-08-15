@@ -1,0 +1,135 @@
+import React, { useEffect, useState } from 'react'
+import { theme } from '../../theme'
+import { PageLayout } from '../../components/layout/PageLayout'
+import { Card, CardHeader } from '../../components/ui/Card'
+import { Button } from '../../components/ui/Button'
+import { Badge } from '../../components/ui/Badge'
+import { PageSpinner } from '../../components/ui/Spinner'
+import { Alert } from '../../components/ui/Alert'
+import { medicinesApi } from '../../api/medicines'
+import type { Medicine, MedicineStatus } from '../../types'
+
+type FilterType = 'ALL' | MedicineStatus
+const FILTERS: FilterType[] = ['ALL', 'IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK']
+
+type BadgeVariant = 'success' | 'warning' | 'danger' | 'neutral'
+const STATUS_BADGE: Record<MedicineStatus, BadgeVariant> = {
+  IN_STOCK: 'success', LOW_STOCK: 'warning', OUT_OF_STOCK: 'danger',
+}
+
+function rowBackground(status: MedicineStatus) {
+  if (status === 'OUT_OF_STOCK') return theme.colors.dangerLight
+  if (status === 'LOW_STOCK') return theme.colors.warningLight
+  return undefined
+}
+
+export function AshaMedicineStock() {
+  const [medicines, setMedicines] = useState<Medicine[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [filter, setFilter] = useState<FilterType>('ALL')
+  const [restocking, setRestocking] = useState<number | null>(null)
+
+  useEffect(() => {
+    medicinesApi.list()
+      .then(setMedicines)
+      .catch(() => setError('Failed to load medicines'))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const handleRestock = async (id: number) => {
+    setRestocking(id)
+    try {
+      await medicinesApi.requestRestock(id)
+      setError(null)
+      alert('Restock request sent!')
+    } catch {
+      setError('Restock request failed')
+    } finally {
+      setRestocking(null)
+    }
+  }
+
+  const filtered = filter === 'ALL' ? medicines : medicines.filter(m => m.status === filter)
+  const lowCount = medicines.filter(m => m.status === 'LOW_STOCK').length
+  const outCount = medicines.filter(m => m.status === 'OUT_OF_STOCK').length
+
+  return (
+    <PageLayout>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.xl }}>
+        <h1 style={{ fontSize: theme.font.sizes.xxl, fontWeight: 900, color: theme.colors.text, margin: 0 }}>Medicine Stock</h1>
+
+        {/* Summary */}
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          {lowCount > 0 && <Alert variant="warning">{lowCount} medicine(s) are low on stock</Alert>}
+          {outCount > 0 && <Alert variant="error">{outCount} medicine(s) are out of stock</Alert>}
+        </div>
+
+        {/* Filters */}
+        <div style={{ display: 'flex', gap: 6 }}>
+          {FILTERS.map(f => (
+            <button key={f} onClick={() => setFilter(f)} style={{
+              padding: '6px 14px', borderRadius: theme.radius.full, cursor: 'pointer',
+              border: `1px solid ${filter === f ? theme.colors.primary : theme.colors.border}`,
+              background: filter === f ? theme.colors.primary : 'transparent',
+              color: filter === f ? 'white' : theme.colors.textMuted,
+              fontSize: theme.font.sizes.sm, fontWeight: 600,
+            }}>
+              {f.replace('_', ' ')}
+            </button>
+          ))}
+        </div>
+
+        {loading ? <PageSpinner /> : error ? <Alert variant="error">{error}</Alert> : (
+          <Card padding="0">
+            <CardHeader title={`${filtered.length} Medicines`} style={{ padding: theme.spacing.lg, paddingBottom: 0 }} />
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: theme.font.sizes.sm }}>
+                <thead>
+                  <tr>
+                    {['Name', 'Category', 'Available Qty', 'Min Threshold', 'Status', 'Expiry', 'Actions'].map(h => (
+                      <th key={h} style={{ padding: '10px 14px', textAlign: 'left', color: theme.colors.textMuted, fontWeight: 600, background: theme.colors.surfaceAlt, borderBottom: `1px solid ${theme.colors.border}`, whiteSpace: 'nowrap' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map(med => (
+                    <tr key={med.id} style={{ borderBottom: `1px solid ${theme.colors.border}`, background: rowBackground(med.status) }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 700, color: theme.colors.text }}>
+                        <div>{med.name}</div>
+                        {med.generic_name && <div style={{ fontSize: theme.font.sizes.xs, color: theme.colors.textMuted }}>{med.generic_name}</div>}
+                      </td>
+                      <td style={{ padding: '10px 14px', color: theme.colors.textMuted }}>{med.category}</td>
+                      <td style={{ padding: '10px 14px', fontWeight: 700, color: med.status !== 'IN_STOCK' ? theme.colors.danger : theme.colors.text }}>
+                        {med.available_qty} {med.unit}
+                      </td>
+                      <td style={{ padding: '10px 14px', color: theme.colors.textMuted }}>{med.min_threshold} {med.unit}</td>
+                      <td style={{ padding: '10px 14px' }}>
+                        <Badge variant={STATUS_BADGE[med.status]}>{med.status.replace('_', ' ')}</Badge>
+                      </td>
+                      <td style={{ padding: '10px 14px', color: theme.colors.textMuted, fontSize: theme.font.sizes.xs }}>
+                        {med.expiry_date ?? '—'}
+                      </td>
+                      <td style={{ padding: '10px 14px' }}>
+                        {med.status !== 'IN_STOCK' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            loading={restocking === med.id}
+                            onClick={() => handleRestock(med.id)}
+                          >
+                            Request Restock
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
+      </div>
+    </PageLayout>
+  )
+}
